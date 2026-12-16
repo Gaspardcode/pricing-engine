@@ -16,5 +16,6 @@ pub mod bs;
 pub mod math;
 pub mod model;
 pub mod rng;
+pub mod tree;
 
 pub use model::{Exercise, Market, OptionKind, Vanilla};
