@@ -12,6 +12,7 @@
 //! Convention : temps en années, taux et volatilité annualisés, composition continue,
 //! dividende sous forme de rendement continu `q`.
 
+pub mod bs;
 pub mod math;
 pub mod model;
 pub mod rng;
