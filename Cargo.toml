@@ -9,8 +9,13 @@ license = "MIT"
 name = "pricer"
 path = "src/lib.rs"
 
+[[bin]]
+name = "pricer"
+path = "src/main.rs"
+
 [dependencies]
 rayon = "1.10"
+clap = { version = "4.5", features = ["derive"] }
 
 [profile.release]
 lto = true
