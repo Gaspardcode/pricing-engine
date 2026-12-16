@@ -7,6 +7,7 @@
 use std::time::Instant;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use pricer::service::PriceRequest;
 use pricer::{bs, mc, pde, tree, Market, OptionKind, Vanilla};
 
 #[derive(Parser)]
@@ -22,6 +23,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Requête JSON sur stdin (objet = un prix, tableau = un lot), réponse JSON sur stdout.
+    /// Même format que POST /v1/price et /v1/batch de l'API.
+    Json,
     /// Prix et grecques d'une vanille par toutes les méthodes applicables.
     Price {
         #[command(flatten)]
@@ -108,6 +112,36 @@ fn timed<T>(f: impl FnOnce() -> T) -> (T, f64) {
 
 fn main() {
     match Cli::parse().cmd {
+        Cmd::Json => {
+            let mut input = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)
+                .expect("lecture de stdin");
+            let svc = pricer::Service::default();
+            let out = match serde_json::from_str::<serde_json::Value>(&input) {
+                Ok(v) if v.is_array() => serde_json::from_value::<Vec<PriceRequest>>(v)
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| {
+                        svc.batch(&r)
+                            .map(|x| serde_json::json!(x))
+                            .map_err(|e| e.to_string())
+                    }),
+                Ok(v) => serde_json::from_value::<PriceRequest>(v)
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| {
+                        svc.price(&r)
+                            .map(|x| serde_json::json!(x))
+                            .map_err(|e| e.to_string())
+                    }),
+                Err(e) => Err(format!("JSON invalide : {e}")),
+            };
+            match out {
+                Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap()),
+                Err(e) => {
+                    eprintln!("erreur : {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Cmd::Price {
             c,
             vol,
