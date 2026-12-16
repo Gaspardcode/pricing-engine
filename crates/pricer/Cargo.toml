@@ -1,0 +1,11 @@
+[package]
+name = "pricer"
+description = "Cœur du moteur : modèles, méthodes numériques, registre de moteurs, couche service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rayon.workspace = true
+serde.workspace = true
+

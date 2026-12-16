@@ -14,6 +14,7 @@
 //! des blocs, fixé, intervient).
 
 use rayon::prelude::*;
+use serde::Serialize;
 
 use crate::math::norm_cdf;
 use crate::model::{Market, OptionKind};
@@ -42,7 +43,7 @@ impl Default for McConfig {
 }
 
 /// Estimation Monte Carlo : prix, erreur standard, et IC à 95 %.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize)]
 pub struct McResult {
     pub price: f64,
     pub std_error: f64,

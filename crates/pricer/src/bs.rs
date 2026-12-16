@@ -1,11 +1,13 @@
 //! Black-Scholes-Merton : prix fermés, grecques analytiques, volatilité implicite.
 
 use crate::math::{norm_cdf, norm_pdf};
+use serde::Serialize;
+
 use crate::model::{Market, OptionKind};
 
 /// Sensibilités du prix. Thêta par AN (diviser par 365 pour un thêta journalier),
 /// vega et rho pour une variation de 1 (soit 100 points de vol / de taux).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Greeks {
     pub price: f64,
     pub delta: f64,
@@ -76,13 +78,27 @@ pub fn greeks(kind: OptionKind, m: &Market, strike: f64, expiry: f64) -> Greeks 
 }
 
 /// Erreur de la volatilité implicite.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub enum IvError {
     /// Prix hors des bornes de non-arbitrage : aucune volatilité ne le reproduit.
     OutOfBounds { lower: f64, upper: f64 },
     /// Pas de convergence dans le nombre d'itérations alloué (ne devrait pas arriver).
     NoConvergence,
 }
+
+impl std::fmt::Display for IvError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            IvError::OutOfBounds { lower, upper } => write!(
+                f,
+                "prix hors des bornes de non-arbitrage ]{lower:.6}, {upper:.6}[ : aucune volatilité ne le reproduit"
+            ),
+            IvError::NoConvergence => write!(f, "volatilité implicite : pas de convergence"),
+        }
+    }
+}
+
+impl std::error::Error for IvError {}
 
 /// Volatilité implicite : la vol qui redonne `target` par Black-Scholes.
 ///

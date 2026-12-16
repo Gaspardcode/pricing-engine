@@ -32,7 +32,7 @@ impl Default for Grid {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize)]
 pub struct PdeResult {
     pub price: f64,
     pub delta: f64,
