@@ -1,0 +1,169 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "pricing-engine API",
+    "version": "0.2.0",
+    "description": "Pricing d'options : Black-Scholes, arbre binomial, Monte Carlo, EDP Crank-Nicolson. Temps en années, taux et volatilité annualisés, composition continue."
+  },
+  "paths": {
+    "/v1/health": {
+      "get": { "summary": "État du service", "responses": { "200": { "description": "OK" } } }
+    },
+    "/v1/engines": {
+      "get": {
+        "summary": "Moteurs disponibles, produits pris en charge et plafonds",
+        "responses": { "200": { "description": "Catalogue" } }
+      }
+    },
+    "/v1/price": {
+      "post": {
+        "summary": "Prix et grecques d'un produit, par un moteur ou par tous les moteurs compatibles (en parallèle)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PriceRequest" } } } },
+        "responses": {
+          "200": { "description": "Cotations", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PriceResponse" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "422": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/batch": {
+      "post": {
+        "summary": "Lot de requêtes de prix (au plus 10 000), réparti sur tous les cœurs ; ordre conservé, erreurs isolées par élément",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/PriceRequest" } } } } },
+        "responses": { "200": { "description": "Une réponse ou {\"error\": ...} par élément" }, "400": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/v1/implied-vol": {
+      "post": {
+        "summary": "Volatilité implicite d'une option européenne",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IvRequest" } } } },
+        "responses": {
+          "200": { "description": "Vol implicite", "content": { "application/json": { "schema": { "type": "object", "properties": { "implied_vol": { "type": "number" } } } } } },
+          "422": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/v1/implied-vol/batch": {
+      "post": {
+        "summary": "Vols implicites d'un lot de cotations (surface de volatilité), en parallèle",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/IvRequest" } } } } },
+        "responses": { "200": { "description": "Une vol ou {\"error\": ...} par cotation" } }
+      }
+    },
+    "/v1/profile": {
+      "post": {
+        "summary": "Prix, payoff, delta et gamma pour une plage de spots (points calculés en parallèle)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileRequest" } } } },
+        "responses": { "200": { "description": "Colonnes spot, price, payoff, delta, gamma" }, "400": { "$ref": "#/components/responses/Error" } }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "Error": {
+        "description": "Erreur : error = unknown_engine | unsupported | invalid | implied_vol",
+        "content": { "application/json": { "schema": { "type": "object", "properties": { "error": { "type": "string" }, "detail": {}, "message": { "type": "string" } } } } }
+      }
+    },
+    "schemas": {
+      "Kind": { "type": "string", "enum": ["call", "put"] },
+      "Market": {
+        "type": "object",
+        "required": ["spot", "vol"],
+        "properties": {
+          "spot": { "type": "number", "exclusiveMinimum": 0 },
+          "rate": { "type": "number", "default": 0 },
+          "div_yield": { "type": "number", "default": 0 },
+          "vol": { "type": "number", "exclusiveMinimum": 0, "maximum": 10 }
+        }
+      },
+      "Instrument": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["type", "kind", "strike", "expiry"],
+            "properties": {
+              "type": { "const": "vanilla" },
+              "kind": { "$ref": "#/components/schemas/Kind" },
+              "exercise": { "type": "string", "enum": ["european", "american"], "default": "european" },
+              "strike": { "type": "number" },
+              "expiry": { "type": "number" }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["type", "kind", "strike", "expiry", "fixings"],
+            "properties": {
+              "type": { "const": "asian_arithmetic" },
+              "kind": { "$ref": "#/components/schemas/Kind" },
+              "strike": { "type": "number" },
+              "expiry": { "type": "number" },
+              "fixings": { "type": "integer", "minimum": 1, "maximum": 1000 }
+            }
+          }
+        ]
+      },
+      "Params": {
+        "type": "object",
+        "properties": {
+          "tree_steps": { "type": "integer", "default": 1000, "maximum": 20000 },
+          "mc_paths": { "type": "integer", "default": 200000, "maximum": 20000000 },
+          "seed": { "type": "integer", "default": 42 },
+          "pde_space": { "type": "integer", "default": 400, "maximum": 4000 },
+          "pde_time": { "type": "integer", "default": 400, "maximum": 4000 }
+        }
+      },
+      "PriceRequest": {
+        "type": "object",
+        "required": ["instrument", "market"],
+        "properties": {
+          "instrument": { "$ref": "#/components/schemas/Instrument" },
+          "market": { "$ref": "#/components/schemas/Market" },
+          "engine": { "type": "string", "enum": ["bs", "tree", "mc", "pde"], "description": "Absent : tous les moteurs compatibles" },
+          "params": { "$ref": "#/components/schemas/Params" }
+        }
+      },
+      "Quote": {
+        "type": "object",
+        "properties": {
+          "engine": { "type": "string" },
+          "price": { "type": "number" },
+          "std_error": { "type": "number", "description": "Monte Carlo seulement" },
+          "greeks": {
+            "type": "object",
+            "properties": { "delta": { "type": "number" }, "gamma": { "type": "number" }, "vega": { "type": "number" }, "theta": { "type": "number", "description": "par an" }, "rho": { "type": "number" } }
+          },
+          "elapsed_us": { "type": "integer" }
+        }
+      },
+      "PriceResponse": { "type": "object", "properties": { "quotes": { "type": "array", "items": { "$ref": "#/components/schemas/Quote" } } } },
+      "IvRequest": {
+        "type": "object",
+        "required": ["kind", "strike", "expiry", "spot", "price"],
+        "properties": {
+          "kind": { "$ref": "#/components/schemas/Kind" },
+          "strike": { "type": "number" },
+          "expiry": { "type": "number" },
+          "spot": { "type": "number" },
+          "rate": { "type": "number", "default": 0 },
+          "div_yield": { "type": "number", "default": 0 },
+          "price": { "type": "number" }
+        }
+      },
+      "ProfileRequest": {
+        "type": "object",
+        "required": ["instrument", "market", "spot_min", "spot_max"],
+        "properties": {
+          "instrument": { "$ref": "#/components/schemas/Instrument" },
+          "market": { "$ref": "#/components/schemas/Market" },
+          "engine": { "type": "string", "description": "Absent : bs si possible, sinon pde" },
+          "spot_min": { "type": "number" },
+          "spot_max": { "type": "number" },
+          "points": { "type": "integer", "default": 61, "maximum": 401 },
+          "params": { "$ref": "#/components/schemas/Params" }
+        }
+      }
+    }
+  }
+}
