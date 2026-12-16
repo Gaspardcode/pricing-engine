@@ -10,6 +10,7 @@ name = "pricer"
 path = "src/lib.rs"
 
 [dependencies]
+rayon = "1.10"
 
 [profile.release]
 lto = true
