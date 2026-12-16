@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pricer": {
+      "command": "./target/release/pricer-mcp",
+      "args": []
+    }
+  }
+}

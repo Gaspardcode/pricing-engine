@@ -423,6 +423,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pricer-mcp"
+version = "0.2.0"
+dependencies = [
+ "pricer",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
