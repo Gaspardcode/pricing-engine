@@ -1,9 +1,190 @@
 <!DOCTYPE html>
 <html lang="fr">
-<head><meta charset="utf-8"><title>pricing-engine API</title></head>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pricing-engine</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
+    --accent: #2f5bd3; --s1: #2f5bd3; --s2: #d2652d; --s3: #2a8a5b; --s4: #8a4fb5; --err: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151514; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9c9b95; --line: #34332f;
+            --accent: #7b9cff; --s1: #7b9cff; --s2: #f0925e; --s3: #5cc48f; --s4: #c08ae6; --err: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 18px 28px 6px; }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+  header p { margin: 2px 0 0; color: var(--muted); }
+  main { display: grid; grid-template-columns: 300px 1fr; gap: 18px; padding: 14px 28px 28px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .panel h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+  label { display: grid; grid-template-columns: 1fr 120px; align-items: center; margin: 6px 0; gap: 8px; }
+  input, select { width: 100%; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; }
+  button { margin-top: 10px; width: 100%; padding: 8px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: wait; }
+  .stack { display: grid; gap: 18px; align-content: start; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  svg { width: 100%; height: 230px; display: block; }
+  svg text { fill: var(--muted); font-size: 10px; }
+  .axis { stroke: var(--line); }
+  .legend { display: flex; gap: 14px; color: var(--muted); font-size: 12px; margin: 2px 0 4px; }
+  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
+  .err { color: var(--err); min-height: 1.2em; margin-top: 8px; }
+  .muted { color: var(--muted); }
+  .hidden { display: none; }
+  code { font-size: 12px; }
+</style>
+</head>
 <body>
-  <h1>pricing-engine API</h1>
-  <p>Spécification : <a href="/v1/openapi.json">/v1/openapi.json</a>.
-     Exemple : <code>POST /v1/price</code>. L'interface web arrive dans une PR suivante.</p>
+<header>
+  <h1>pricing-engine</h1>
+  <p>Black-Scholes · arbre binomial · Monte Carlo · EDP Crank-Nicolson — API : <a href="/v1/openapi.json"><code>/v1/openapi.json</code></a></p>
+</header>
+<main>
+  <div class="stack">
+    <form class="panel" id="form">
+      <h2>Produit</h2>
+      <label>Type <select id="type"><option value="vanilla">vanille</option><option value="asian_arithmetic">asiatique arithmétique</option></select></label>
+      <label>Call / put <select id="kind"><option>call</option><option>put</option></select></label>
+      <label id="ex-row">Exercice <select id="exercise"><option value="european">européen</option><option value="american">américain</option></select></label>
+      <label id="fix-row" class="hidden">Fixations <input id="fixings" type="number" value="12" min="1" max="1000"></label>
+      <label>Strike <input id="strike" type="number" value="100" step="any"></label>
+      <label>Maturité (ans) <input id="expiry" type="number" value="1" step="any"></label>
+      <h2 style="margin-top:14px">Marché</h2>
+      <label>Spot <input id="spot" type="number" value="100" step="any"></label>
+      <label>Volatilité <input id="vol" type="number" value="0.2" step="any"></label>
+      <label>Taux <input id="rate" type="number" value="0.05" step="any"></label>
+      <label>Dividende <input id="div" type="number" value="0" step="any"></label>
+      <h2 style="margin-top:14px">Numérique</h2>
+      <label>Pas d'arbre <input id="steps" type="number" value="1000"></label>
+      <label>Chemins MC <input id="paths" type="number" value="200000"></label>
+      <button id="go" type="submit">Pricer</button>
+      <div class="err" id="err"></div>
+    </form>
+    <div class="panel">
+      <h2>Volatilité implicite</h2>
+      <p class="muted" style="margin:0 0 6px">Européenne, mêmes strike, maturité et marché.</p>
+      <label>Prix observé <input id="ivprice" type="number" value="10" step="any"></label>
+      <button id="ivgo" type="button">Calculer</button>
+      <div id="ivout" style="margin-top:8px"></div>
+    </div>
+  </div>
+  <div class="stack">
+    <div class="panel">
+      <h2>Comparaison des moteurs <span class="muted" id="engines-note" style="text-transform:none;letter-spacing:0"></span></h2>
+      <table>
+        <thead><tr><th>moteur</th><th>prix</th><th>± (1 σ)</th><th>delta</th><th>gamma</th><th>vega</th><th>thêta/an</th><th>temps</th></tr></thead>
+        <tbody id="quotes"><tr><td colspan="8" class="muted">—</td></tr></tbody>
+      </table>
+    </div>
+    <div class="panel">
+      <h2>Profil en fonction du spot <span class="muted" id="profile-note" style="text-transform:none;letter-spacing:0"></span></h2>
+      <div class="charts">
+        <div><div class="legend"><span><i style="background:var(--s1)"></i>prix</span><span><i style="background:var(--s2)"></i>payoff</span></div><svg id="c-price"></svg></div>
+        <div><div class="legend"><span><i style="background:var(--s3)"></i>delta</span></div><svg id="c-delta"></svg></div>
+        <div><div class="legend"><span><i style="background:var(--s4)"></i>gamma</span></div><svg id="c-gamma"></svg></div>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const num = id => parseFloat($(id).value);
+const fmt = (x, d = 4) => x === undefined || x === null ? "—" : Number(x).toFixed(d);
+
+function instrument() {
+  const base = { kind: $("kind").value, strike: num("strike"), expiry: num("expiry") };
+  return $("type").value === "vanilla"
+    ? { type: "vanilla", exercise: $("exercise").value, ...base }
+    : { type: "asian_arithmetic", fixings: parseInt($("fixings").value), ...base };
+}
+const market = () => ({ spot: num("spot"), vol: num("vol"), rate: num("rate"), div_yield: num("div") });
+const params = () => ({ tree_steps: parseInt($("steps").value), mc_paths: parseInt($("paths").value) });
+
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ message: r.statusText }));
+  if (!r.ok) throw new Error(j.message || j.error || r.statusText);
+  return j;
+}
+
+function line(svg, xs, series, opts = {}) {
+  const W = svg.clientWidth || 360, H = svg.clientHeight || 230, L = 54, R = 10, T = 10, B = 24;
+  const ys = series.flatMap(s => s.y.filter(v => v !== null && isFinite(v)));
+  if (!ys.length) { svg.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">non calculé par ce moteur</text>`; return; }
+  let y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (y1 - y0 < 1e-12) { y0 -= 1; y1 += 1; }
+  const pad = (y1 - y0) * 0.06, nonneg = y0 >= 0; y0 = nonneg ? Math.max(0, y0 - pad) : y0 - pad; y1 += pad;
+  const x0 = xs[0], x1 = xs[xs.length - 1];
+  const X = x => L + (x - x0) / (x1 - x0) * (W - L - R);
+  const Y = y => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+  let g = "";
+  for (let i = 0; i <= 4; i++) {
+    const v = y0 + (y1 - y0) * i / 4, yy = Y(v);
+    g += `<line class="axis" x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}"/><text x="${L - 6}" y="${yy + 3}" text-anchor="end">${+v.toPrecision(3)}</text>`;
+    const xv = x0 + (x1 - x0) * i / 4;
+    g += `<text x="${X(xv)}" y="${H - 6}" text-anchor="middle">${+xv.toPrecision(4)}</text>`;
+  }
+  if (opts.mark !== undefined) g += `<line x1="${X(opts.mark)}" x2="${X(opts.mark)}" y1="${T}" y2="${H - B}" stroke="currentColor" stroke-dasharray="3 3" opacity="0.35"/>`;
+  for (const s of series) {
+    const d = xs.map((x, i) => s.y[i] === null ? null : `${X(x).toFixed(1)},${Y(s.y[i]).toFixed(1)}`).filter(Boolean).join(" L");
+    g += `<path d="M${d}" fill="none" stroke="${s.color}" stroke-width="2" ${s.dash ? 'stroke-dasharray="5 4"' : ""}/>`;
+  }
+  svg.innerHTML = g;
+}
+
+async function run(e) {
+  e && e.preventDefault();
+  $("err").textContent = ""; $("go").disabled = true;
+  const inst = instrument(), mkt = market(), prm = params();
+  try {
+    const [p, prof] = await Promise.all([
+      post("/v1/price", { instrument: inst, market: mkt, params: prm }),
+      post("/v1/profile", {
+        instrument: inst, market: mkt, spot_min: mkt.spot * 0.5, spot_max: mkt.spot * 1.5, points: 61,
+        engine: inst.type === "asian_arithmetic" ? "mc" : undefined,
+        params: inst.type === "asian_arithmetic" ? { ...prm, mc_paths: Math.min(prm.mc_paths, 50000) } : prm,
+      }),
+    ]);
+    $("quotes").innerHTML = p.quotes.map(q => `<tr><td>${q.engine}</td><td>${fmt(q.price, 6)}</td><td>${q.std_error ? fmt(q.std_error, 6) : "—"}</td>
+      <td>${fmt(q.greeks.delta)}</td><td>${fmt(q.greeks.gamma, 5)}</td><td>${fmt(q.greeks.vega)}</td><td>${fmt(q.greeks.theta)}</td>
+      <td>${q.elapsed_us < 1000 ? q.elapsed_us + " µs" : (q.elapsed_us / 1000).toFixed(1) + " ms"}</td></tr>`).join("");
+    $("engines-note").textContent = `· ${p.quotes.length} moteurs compatibles, calculés en parallèle`;
+    $("profile-note").textContent = `· moteur ${prof.engine}, ${prof.spot.length} points en ${(prof.elapsed_us / 1000).toFixed(1)} ms`;
+    line($("c-price"), prof.spot, [{ y: prof.price, color: "var(--s1)" }, { y: prof.payoff, color: "var(--s2)", dash: true }], { mark: mkt.spot });
+    line($("c-delta"), prof.spot, [{ y: prof.delta, color: "var(--s3)" }], { mark: mkt.spot });
+    line($("c-gamma"), prof.spot, [{ y: prof.gamma, color: "var(--s4)" }], { mark: mkt.spot });
+  } catch (err) {
+    $("err").textContent = err.message;
+  } finally {
+    $("go").disabled = false;
+  }
+}
+
+$("ivgo").onclick = async () => {
+  const m = market();
+  try {
+    const r = await post("/v1/implied-vol", { kind: $("kind").value, strike: num("strike"), expiry: num("expiry"),
+      spot: m.spot, rate: m.rate, div_yield: m.div_yield, price: num("ivprice") });
+    $("ivout").innerHTML = `σ implicite = <b>${(100 * r.implied_vol).toFixed(4)} %</b>`;
+  } catch (err) { $("ivout").innerHTML = `<span class="err">${err.message}</span>`; }
+};
+
+$("type").onchange = () => {
+  const asian = $("type").value !== "vanilla";
+  $("ex-row").classList.toggle("hidden", asian);
+  $("fix-row").classList.toggle("hidden", !asian);
+};
+$("form").onsubmit = run;
+run();
+</script>
 </body>
 </html>
