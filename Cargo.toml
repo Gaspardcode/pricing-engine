@@ -1,0 +1,16 @@
+[package]
+name = "pricing-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Moteur de pricing d'options : Black-Scholes, arbre binomial, Monte Carlo, EDP Crank-Nicolson"
+license = "MIT"
+
+[lib]
+name = "pricer"
+path = "src/lib.rs"
+
+[dependencies]
+
+[profile.release]
+lto = true
+codegen-units = 1
