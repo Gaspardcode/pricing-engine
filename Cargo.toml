@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/pricer", "crates/pricer-cli", "crates/pricer-api"]
+members = ["crates/pricer", "crates/pricer-cli", "crates/pricer-api", "crates/pricer-mcp"]
 
 [workspace.package]
 version = "0.2.0"

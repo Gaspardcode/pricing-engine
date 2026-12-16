@@ -1,0 +1,11 @@
+[package]
+name = "pricer-mcp"
+description = "Serveur MCP (stdio) : le moteur comme outils pour agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pricer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
