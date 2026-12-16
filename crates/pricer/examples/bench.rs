@@ -68,7 +68,7 @@ fn main() {
     }
     println!("{:>8} {:>14}", "grille", "EDP CN");
     for n in [50, 100, 200, 400, 800] {
-        let e = (pde::price(&eu, &m, pde::Grid { space: n, time: n }).price - exact).abs();
+        let e = (pde::price(&eu, &m, pde::Grid::new(n, n)).price - exact).abs();
         println!("{n:>8} {e:>14.3e}");
     }
     println!(

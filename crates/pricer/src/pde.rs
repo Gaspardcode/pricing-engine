@@ -21,6 +21,20 @@ pub struct Grid {
     pub space: usize,
     /// Nombre de pas de temps.
     pub time: usize,
+    /// Solveur du problème de complémentarité (américain seulement).
+    pub solver: AmericanSolver,
+}
+
+/// Solveur de l'obstacle V ≥ payoff à chaque pas de temps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AmericanSolver {
+    /// Méthode directe de Brennan-Schwartz (1977) : une élimination de Gauss dans
+    /// le bon sens puis une substitution projetée. Exacte pour un put (zone
+    /// d'exercice en bas de grille) ou un call (en haut). O(n) par pas.
+    #[default]
+    BrennanSchwartz,
+    /// Gauss-Seidel sur-relaxé projeté : itératif, général, plus lent.
+    Psor,
 }
 
 impl Default for Grid {
@@ -28,6 +42,17 @@ impl Default for Grid {
         Self {
             space: 400,
             time: 400,
+            solver: AmericanSolver::default(),
+        }
+    }
+}
+
+impl Grid {
+    pub fn new(space: usize, time: usize) -> Self {
+        Self {
+            space,
+            time,
+            ..Self::default()
         }
     }
 }
@@ -109,8 +134,12 @@ pub fn price(opt: &Vanilla, m: &Market, grid: Grid) -> PdeResult {
         rhs[0] += theta * dt * a * bl;
         rhs[n_in - 1] += theta * dt * c * br;
 
-        if american {
+        if american && grid.solver == AmericanSolver::Psor {
             psor_iterations += psor(&lower, &diag, &upper, &rhs, &payoff[1..n_x], &mut v[1..n_x]);
+        } else if american {
+            let low = opt.kind == OptionKind::Put;
+            brennan_schwartz(&lower, &diag, &upper, &mut rhs, &payoff[1..n_x], low);
+            v[1..n_x].copy_from_slice(&rhs);
         } else {
             thomas(&lower, &diag, &upper, &mut rhs);
             v[1..n_x].copy_from_slice(&rhs);
@@ -145,6 +174,43 @@ fn thomas(a: &[f64], b: &[f64], c: &[f64], d: &mut [f64]) {
     }
     for i in (0..n - 1).rev() {
         d[i] -= cp[i] * d[i + 1];
+    }
+}
+
+/// Brennan-Schwartz : résout A·x = d sous x ≥ floor, solution dans `d`.
+/// `exercise_low` : zone d'exercice en bas de grille (put) -> on élimine la
+/// sur-diagonale de haut en bas puis on substitue de bas en haut en projetant ;
+/// sinon (call) élimination classique puis remontée projetée.
+fn brennan_schwartz(
+    a: &[f64],
+    b: &[f64],
+    c: &[f64],
+    d: &mut [f64],
+    floor: &[f64],
+    exercise_low: bool,
+) {
+    let n = d.len();
+    let mut bp = b.to_vec();
+    if exercise_low {
+        for i in (0..n - 1).rev() {
+            let m = c[i] / bp[i + 1];
+            bp[i] -= m * a[i + 1];
+            d[i] -= m * d[i + 1];
+        }
+        d[0] = (d[0] / bp[0]).max(floor[0]);
+        for i in 1..n {
+            d[i] = ((d[i] - a[i] * d[i - 1]) / bp[i]).max(floor[i]);
+        }
+    } else {
+        for i in 1..n {
+            let m = a[i] / bp[i - 1];
+            bp[i] -= m * c[i - 1];
+            d[i] -= m * d[i - 1];
+        }
+        d[n - 1] = (d[n - 1] / bp[n - 1]).max(floor[n - 1]);
+        for i in (0..n - 1).rev() {
+            d[i] = ((d[i] - c[i] * d[i + 1]) / bp[i]).max(floor[i]);
+        }
     }
 }
 
@@ -189,14 +255,7 @@ mod tests {
         };
         for kind in [OptionKind::Call, OptionKind::Put] {
             for k in [80.0, 100.0, 125.0] {
-                let r = price(
-                    &Vanilla::european(kind, k, 1.0),
-                    &m,
-                    Grid {
-                        space: 600,
-                        time: 300,
-                    },
-                );
+                let r = price(&Vanilla::european(kind, k, 1.0), &m, Grid::new(600, 300));
                 let g = bs::greeks(kind, &m, k, 1.0);
                 assert!(
                     (r.price - g.price).abs() < 2e-3,
@@ -227,29 +286,38 @@ mod tests {
         };
         let opt = Vanilla::european(OptionKind::Call, 100.0, 1.0);
         let exact = bs::price(OptionKind::Call, &m, 100.0, 1.0);
-        let e1 = (price(
-            &opt,
-            &m,
-            Grid {
-                space: 100,
-                time: 100,
-            },
-        )
-        .price
-            - exact)
-            .abs();
-        let e2 = (price(
-            &opt,
-            &m,
-            Grid {
-                space: 200,
-                time: 200,
-            },
-        )
-        .price
-            - exact)
-            .abs();
+        let e1 = (price(&opt, &m, Grid::new(100, 100)).price - exact).abs();
+        let e2 = (price(&opt, &m, Grid::new(200, 200)).price - exact).abs();
         assert!(e1 / e2 > 3.0, "ratio {}", e1 / e2);
+    }
+
+    #[test]
+    fn brennan_schwartz_egale_psor() {
+        let m = Market {
+            spot: 100.0,
+            rate: 0.06,
+            div_yield: 0.03,
+            vol: 0.3,
+        };
+        for kind in [OptionKind::Put, OptionKind::Call] {
+            let opt = Vanilla::american(kind, 100.0, 1.0);
+            let bs = price(&opt, &m, Grid::new(300, 200));
+            let ps = price(
+                &opt,
+                &m,
+                Grid {
+                    solver: AmericanSolver::Psor,
+                    ..Grid::new(300, 200)
+                },
+            );
+            assert!(
+                (bs.price - ps.price).abs() < 1e-7,
+                "{kind:?} {} vs {}",
+                bs.price,
+                ps.price
+            );
+            assert!(ps.psor_iterations > 0 && bs.psor_iterations == 0);
+        }
     }
 
     #[test]
@@ -261,15 +329,7 @@ mod tests {
             vol: 0.40,
         };
         let opt = Vanilla::american(OptionKind::Put, 50.0, 5.0 / 12.0);
-        let p = price(
-            &opt,
-            &m,
-            Grid {
-                space: 800,
-                time: 400,
-            },
-        )
-        .price;
+        let p = price(&opt, &m, Grid::new(800, 400)).price;
         let t = tree::price_smoothed(&opt, &m, 4000);
         assert!((p - t).abs() < 2e-3, "EDP {p} vs arbre {t}");
     }
